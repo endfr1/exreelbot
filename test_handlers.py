@@ -49,6 +49,15 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("2", self.chat.answer.return_value.edit_text.await_args.args[0])
         self.assertFalse(Path(download.call_args.args[1]).exists())
 
+    @patch("bot.handlers.download_media", return_value=["large.jpg"])
+    async def test_photo_fallback(self, _):
+        self.chat.answer_photo.side_effect = handlers.TelegramBadRequest(
+            method=Mock(), message="PHOTO_INVALID_DIMENSIONS")
+        self.chat.answer_document = AsyncMock()
+        await handlers.handle(self.chat)
+        self.chat.answer_document.assert_awaited_once()
+        self.assertIn("1", self.chat.answer.return_value.edit_text.await_args.args[0])
+
     @patch("bot.handlers.download_media", side_effect=RuntimeError("private detail"))
     async def test_error(self, _):
         await handlers.handle(self.chat)

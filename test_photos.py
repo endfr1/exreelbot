@@ -1,0 +1,55 @@
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from unittest.mock import patch
+
+from bot.downloader import InstagramPostIE, download_media
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = self.path.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class Photos(unittest.TestCase):
+    def test_photos_and_video_order(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        host = "http://127.0.0.1:%d/" % server.server_port
+        photo = dict(pk="1212345678901", media_type=1, image_versions2={"candidates": [
+            {"url":host+"large.jpg","width":1080}, {"url":host+"small.jpg","width":160}]})
+        video = dict(pk="1212345678902", media_type=2,
+                     video_versions=[{"url":host+"clip.mp4","width":720}])
+        cases = [
+            (photo, [b"/large.jpg"]),
+            (video, [b"/clip.mp4"]),
+            (dict(carousel_media=[photo, video, dict(photo,pk="1212345678903")]),
+             [b"/large.jpg",b"/clip.mp4",b"/large.jpg"]),
+        ]
+        for product, contents in cases:
+            def metadata(ie, url):
+                return ie._extract_product(product, video_id="Test", get_comments=False)
+
+            with TemporaryDirectory() as directory, patch.object(
+                    InstagramPostIE, "_real_initialize", return_value=None), patch.object(
+                    InstagramPostIE, "_real_extract", metadata):
+                paths = download_media("https://www.instagram.com/p/Test/", directory)
+                self.assertEqual([Path(p).read_bytes() for p in paths], contents)
+                self.assertEqual([Path(p).suffix for p in paths],
+                                 [Path(x.decode()).suffix for x in contents])
+
+    def test_no_video_cover(self):
+        item = InstagramPostIE()._extract_product_media(dict(
+            media_type=2, image_versions2={"candidates":[{"url":"https://example.org/cover.jpg"}]}))
+        self.assertEqual(item["formats"], [])

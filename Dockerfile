@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY bot/ bot/
-COPY main.py test_handlers.py ./
+COPY main.py test_handlers.py test_photos.py ./
 USER 10001
 RUN python -m unittest
 CMD ["python","main.py"]

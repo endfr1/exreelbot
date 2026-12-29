@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
@@ -15,7 +15,7 @@ router = Router()
 slots = asyncio.Semaphore(2)
 
 INTRO = (
-    "<b>Сохрани ролик из Instagram</b>\n\n"
+    "<b>Фото и видео из Instagram</b>\n\n"
     "Пришли ссылку на Reel или публикацию из открытого профиля. "
     "Я отправлю видео или фото в этот чат."
 )
@@ -107,8 +107,8 @@ async def handle(message: Message):
         if not files:
             await update(
                 status,
-                "Не удалось загрузить публикацию. Проверь, открывается ли она без входа "
-                "в Instagram. Если да, попробуй чуть позже.",
+                "Не удалось получить файлы из Instagram. Ссылку я распознал. "
+                "Возможно, публикация требует входа или Instagram временно ограничил загрузку.",
                 main_menu(),
             )
             return
@@ -118,7 +118,11 @@ async def handle(message: Message):
                 if path.lower().endswith((".mp4", ".webm", ".mov", ".mkv")):
                     await message.answer_video(media)
                 else:
-                    await message.answer_photo(media)
+                    try:
+                        await message.answer_photo(media)
+                    except TelegramBadRequest:
+                        # Telegram may reject a photo's dimensions or encoding.
+                        await message.answer_document(FSInputFile(path))
                 sent += 1
         except (TelegramAPIError, OSError):
             await update(

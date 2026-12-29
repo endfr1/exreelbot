@@ -1,6 +1,7 @@
 *
 !main.py
 !test_handlers.py
+!test_photos.py
 !bot/
 !bot/*.py
 !requirements.txt

@@ -1,6 +1,30 @@
 import yt_dlp
+from yt_dlp.extractor.instagram import InstagramIE
 import time
 from pathlib import Path
+
+
+class InstagramPostIE(InstagramIE):
+    """Keep Instagram's video handling, including the original carousel order."""
+
+    def _extract_product_media(self, product_media):
+        item = super()._extract_product_media(product_media)
+        # Video covers must never be sent in place of a failed video.
+        kind = product_media.get('media_type')
+        if item['formats'] or kind not in (1, '1', None) or product_media.get('is_video'):
+            return item
+        images = item.get('thumbnails') or []
+        if kind is None and product_media.get('is_video') is not False:
+            return item
+        if not images and product_media.get('display_url', '').startswith('https://'):
+            images = [{'url': product_media['display_url']}]
+        if images:
+            best = max(images, key=lambda x: x.get('width') or 0)
+            item['formats'] = [{
+                'url': best['url'], 'format_id': 'photo', 'ext': 'jpg',
+                'http_headers': {'Referer': 'https://www.instagram.com/'},
+            }]
+        return item
 
 
 def download_media(url, directory='.'):
@@ -8,6 +32,7 @@ def download_media(url, directory='.'):
         'format': 'best[ext=mp4]/best',
         'outtmpl': str(Path(directory) / 'video_%(id)s.%(ext)s'),
         'quiet': True,
+        'noprogress': True,
         'socket_timeout': 20,
         'retries': 2,
         'playlistend': 20,
@@ -25,7 +50,8 @@ def download_media(url, directory='.'):
     for _ in range(3):  # retry
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url, download=True)
+                ydl.add_info_extractor(InstagramPostIE())
+                info = ydl.extract_info(url, download=True, ie_key=InstagramPostIE.ie_key())
 
                 if 'entries' in info:
                     files = []
