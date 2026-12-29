@@ -1,0 +1,27 @@
+name: Publish version
+on:
+  push:
+    branches: [main]
+    paths: [RELEASE.md]
+permissions:
+  contents: read
+jobs:
+  release:
+    if: startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release notes and source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          [[ "$SUBJECT" =~ ^Release\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || exit 1
+          tag="${BASH_REMATCH[1]}"
+          gh api "repos/$GITHUB_REPOSITORY/contents/RELEASE.md?ref=$GITHUB_SHA" \
+            --jq .content | base64 --decode > notes.md
+          test -s notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "ExReelBot $tag" --notes-file notes.md
