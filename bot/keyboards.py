@@ -1,12 +1,14 @@
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
 
 def main_menu():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📥 Скачать Reel", callback_data="download")],
-        [InlineKeyboardButton(text="ℹ️ Помощь", callback_data="help")]
+        [InlineKeyboardButton(text="Скачать по ссылке", callback_data="download")],
+        [InlineKeyboardButton(text="Где взять ссылку?", callback_data="help")],
     ])
 
-def after_download():
+
+def after_download(label="Скачать ещё"):
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⬇️ Скачать ещё", callback_data="download")]
+        [InlineKeyboardButton(text=label, callback_data="download")]
     ])

@@ -1,11 +1,12 @@
 import yt_dlp
 import time
+from pathlib import Path
 
 
-def download_media(url):
+def download_media(url, directory='.'):
     ydl_opts = {
         'format': 'best[ext=mp4]/best',
-        'outtmpl': 'video_%(id)s.%(ext)s',
+        'outtmpl': str(Path(directory) / 'video_%(id)s.%(ext)s'),
         'quiet': True,
         'noplaylist': False,
         'merge_output_format': 'mp4',
