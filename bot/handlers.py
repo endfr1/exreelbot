@@ -112,25 +112,25 @@ async def handle(message: Message):
                 main_menu(),
             )
             return
-        try:
-            for path in files:
-                media = FSInputFile(path)
-                if path.lower().endswith((".mp4", ".webm", ".mov", ".mkv")):
-                    await message.answer_video(media)
+        for path in files:
+            if not path:
+                continue
+            try:
+                if path.startswith("https://"):
+                    await message.answer_photo(path)
+                elif path.lower().endswith((".mp4", ".webm", ".mov", ".mkv")):
+                    await message.answer_video(FSInputFile(path))
                 else:
                     try:
-                        await message.answer_photo(media)
+                        await message.answer_photo(FSInputFile(path))
                     except TelegramBadRequest:
-                        # Telegram may reject a photo's dimensions or encoding.
                         await message.answer_document(FSInputFile(path))
                 sent += 1
-        except (TelegramAPIError, OSError):
-            await update(
-                status,
-                f"Отправлено файлов: {sent} из {len(files)}. "
-                "Не удалось отправить следующий файл в Telegram. "
-                "Возможно, он слишком большой. Попробуй позже.",
-                main_menu(),
-            )
+            except (TelegramAPIError, OSError):
+                continue
+        if sent != len(files):
+            await update(status, f"Отправлено файлов: {sent} из {len(files)}. "
+                         "Часть файлов недоступна или превышает лимит Telegram. "
+                         "Попробуй повторить позже.", main_menu())
             return
     await update(status, f"Готово. Файлов в чате: {sent}.", after_download())

@@ -1,7 +1,8 @@
 import yt_dlp
 from yt_dlp.extractor.instagram import InstagramIE
-import time
+from urllib.parse import urlsplit
 from pathlib import Path
+from PIL import Image, ImageOps
 
 
 class InstagramPostIE(InstagramIE):
@@ -13,10 +14,10 @@ class InstagramPostIE(InstagramIE):
         kind = product_media.get('media_type')
         if item['formats'] or kind not in (1, '1', None) or product_media.get('is_video'):
             return item
-        images = item.get('thumbnails') or []
+        images = list(reversed(item.get('thumbnails') or []))
         if kind is None and product_media.get('is_video') is not False:
             return item
-        if not images and product_media.get('display_url', '').startswith('https://'):
+        if not images and (product_media.get('display_url') or '').startswith('https://'):
             images = [{'url': product_media['display_url']}]
         if images:
             best = max(images, key=lambda x: x.get('width') or 0)
@@ -34,7 +35,7 @@ def download_media(url, directory='.'):
         'quiet': True,
         'noprogress': True,
         'socket_timeout': 20,
-        'retries': 2,
+        'retries': 1,
         'playlistend': 20,
         'max_filesize': 49_000_000,
         'restrictfilenames': True,
@@ -45,31 +46,34 @@ def download_media(url, directory='.'):
         }
     }
 
-    last_error = None
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.add_info_extractor(InstagramPostIE())
+        info = ydl.extract_info(url, download=False, ie_key=InstagramPostIE.ie_key())
+        entries = list(info.get("entries", [info]))[:20]
+        return [download_one(ydl, item) if item else None for item in entries]
 
-    for _ in range(3):  # retry
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.add_info_extractor(InstagramPostIE())
-                info = ydl.extract_info(url, download=True, ie_key=InstagramPostIE.ie_key())
 
-                if 'entries' in info:
-                    files = []
-                    for e in info['entries']:
-                        if e:
-                            files.append(ydl.prepare_filename(e))
-                    return existing(files)
-                else:
-                    return existing([ydl.prepare_filename(info)])
-
-        except Exception as e:
-            last_error = e
-            time.sleep(2)
-
-    raise last_error
-
-def existing(files):
-    ready = [f for f in files if Path(f).is_file() and 0 < Path(f).stat().st_size <= 49_000_000]
-    if not ready or len(ready) != len(files):
-        raise ValueError("Some media could not be downloaded within the size limit")
-    return ready
+def download_one(ydl, item):
+    # Each slide is independent. A broken CDN host must not discard its neighbours.
+    photo = item.get("format_id") == "photo"
+    remote = item.get("url", "")
+    try:
+        ydl.process_info(item)
+        path = Path(ydl.prepare_filename(item))
+        if path.is_file() and 0 < path.stat().st_size <= 49_000_000:
+            if photo:
+                with Image.open(path) as image:
+                    if image.format != "JPEG":
+                        output = path.with_suffix(".telegram.jpg")
+                        ImageOps.exif_transpose(image).convert("RGB").save(output, quality=94)
+                        return str(output)
+            return str(path)
+    except (yt_dlp.utils.DownloadError, OSError, Image.DecompressionBombError):
+        pass
+    # Telegram can fetch a public Instagram image directly from its own network.
+    link = urlsplit(remote)
+    if (photo and link.scheme == "https" and link.hostname
+            and link.hostname.endswith((".fbcdn.net", ".cdninstagram.com"))
+            and link.username is None and link.password is None):
+        return remote
+    return None

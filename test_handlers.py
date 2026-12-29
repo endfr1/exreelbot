@@ -70,3 +70,11 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.chat.answer_video.side_effect = OSError()
         await handlers.handle(self.chat)
         self.assertIn("1 из 2", self.chat.answer.return_value.edit_text.await_args.args[0])
+
+    @patch("bot.handlers.download_media", return_value=[
+        "1.jpg", "2.jpg", "3.jpg", "https://images.fbcdn.net/test.jpg", "5.jpg"])
+    async def test_failed_fourth_slide(self, _):
+        self.chat.answer_photo.side_effect = [None, None, None, OSError(), None]
+        await handlers.handle(self.chat)
+        self.assertEqual(self.chat.answer_photo.await_count, 5)
+        self.assertIn("4 из 5", self.chat.answer.return_value.edit_text.await_args.args[0])

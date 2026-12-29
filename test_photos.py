@@ -4,6 +4,8 @@ from threading import Thread
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
+from io import BytesIO
+from PIL import Image
 
 from bot.downloader import InstagramPostIE, download_media
 
@@ -11,6 +13,10 @@ from bot.downloader import InstagramPostIE, download_media
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         data = self.path.encode()
+        if self.path.endswith(".jpg"):
+            stream = BytesIO()
+            Image.new("RGB", (20 if self.path == "/large.jpg" else 10, 10)).save(stream, "WEBP")
+            data = stream.getvalue()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -45,7 +51,13 @@ class Photos(unittest.TestCase):
                     InstagramPostIE, "_real_initialize", return_value=None), patch.object(
                     InstagramPostIE, "_real_extract", metadata):
                 paths = download_media("https://www.instagram.com/p/Test/", directory)
-                self.assertEqual([Path(p).read_bytes() for p in paths], contents)
+                self.assertEqual(len(paths), len(contents))
+                for path, expected in zip(paths, contents):
+                    if expected.endswith(b".jpg"):
+                        with Image.open(path) as image:
+                            self.assertEqual((image.format, image.width), ("JPEG", 20))
+                    else:
+                        self.assertEqual(Path(path).read_bytes(), expected)
                 self.assertEqual([Path(p).suffix for p in paths],
                                  [Path(x.decode()).suffix for x in contents])
 
