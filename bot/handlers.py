@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import CallbackQuery, FSInputFile, Message
+from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, InputMediaVideo, Message
 
 from bot.downloader import download_media
 from bot.keyboards import after_download, main_menu
@@ -28,6 +28,8 @@ HELP = (
     "Сохраняй только материалы, на которые у тебя есть права."
 )
 PROMPT = "Пришли одну ссылку на Reel или публикацию в Instagram."
+CAPTION = "Скачано в @exreelbot"
+VIDEO = (".mp4", ".webm", ".mov", ".mkv")
 
 
 def media_url(text: str) -> str | None:
@@ -81,6 +83,55 @@ async def update(status: Message, text: str, keyboard):
         await status.answer(text, reply_markup=keyboard)
 
 
+def batches(slides):
+    """Telegram accepts 2–10 items. Keep 11 together as 9 + 2."""
+    while slides:
+        size = 9 if len(slides) == 11 else 10
+        yield slides[:size]
+        slides = slides[size:]
+
+
+async def deliver(message: Message, slides):
+    """Return the original slide numbers delivered without retrying uncertain sends."""
+    if not slides:
+        return []
+    try:
+        if len(slides) == 1:
+            _, path = slides[0]
+            if path.startswith("https://"):
+                await message.answer_photo(path, caption=CAPTION)
+            elif path.lower().endswith(VIDEO):
+                await message.answer_video(FSInputFile(path), caption=CAPTION)
+            else:
+                try:
+                    await message.answer_photo(FSInputFile(path), caption=CAPTION)
+                except TelegramBadRequest:
+                    await message.answer_document(FSInputFile(path), caption=CAPTION)
+        else:
+            media = []
+            for _, path in slides:
+                remote = path.startswith("https://")
+                kind = InputMediaVideo if not remote and path.lower().endswith(VIDEO) else InputMediaPhoto
+                media.append(kind(media=path if remote else FSInputFile(path),
+                                  caption=None if media else CAPTION))
+            await message.answer_media_group(media=media)
+    except TelegramBadRequest as error:
+        if len(slides) == 1:
+            return []
+        # Rebuild only on explicit rejection. Never resend an album after a timeout.
+        failed = re.search(r"failed to send message #([1-9]\d*)", error.message, re.I)
+        if failed and int(failed.group(1)) <= len(slides):
+            index = int(failed.group(1)) - 1
+            return await deliver(message, slides[:index] + slides[index+1:])
+        local = [slide for slide in slides if not slide[1].startswith("https://")]
+        if local and len(local) < len(slides):
+            return await deliver(message, local)
+        return []
+    except (TelegramAPIError, OSError):
+        return []
+    return [number for number, _ in slides]
+
+
 @router.message()
 async def handle(message: Message):
     if not message.text:
@@ -96,7 +147,7 @@ async def handle(message: Message):
         return
 
     status = await message.answer("Загружаю публикацию из Instagram…")
-    sent = 0
+    sent = set()
     with TemporaryDirectory(prefix="exreel-") as directory:
         try:
             async with slots:
@@ -112,25 +163,13 @@ async def handle(message: Message):
                 main_menu(),
             )
             return
-        for path in files:
-            if not path:
-                continue
-            try:
-                if path.startswith("https://"):
-                    await message.answer_photo(path)
-                elif path.lower().endswith((".mp4", ".webm", ".mov", ".mkv")):
-                    await message.answer_video(FSInputFile(path))
-                else:
-                    try:
-                        await message.answer_photo(FSInputFile(path))
-                    except TelegramBadRequest:
-                        await message.answer_document(FSInputFile(path))
-                sent += 1
-            except (TelegramAPIError, OSError):
-                continue
-        if sent != len(files):
-            await update(status, f"Отправлено файлов: {sent} из {len(files)}. "
-                         "Часть файлов недоступна или превышает лимит Telegram. "
+        slides = [(number, path) for number, path in enumerate(files, 1) if path]
+        for group in batches(slides):
+            sent.update(await deliver(message, group))
+        if len(sent) != len(files):
+            missing = ", ".join(str(n) for n in range(1, len(files) + 1) if n not in sent)
+            await update(status, f"Отправлено {len(sent)} из {len(files)}. "
+                         f"Не удалось отправить позиции {missing}. "
                          "Попробуй повторить позже.", main_menu())
             return
-    await update(status, f"Готово. Файлов в чате: {sent}.", after_download())
+    await update(status, f"Готово. Файлов в чате: {len(sent)}.", after_download())

@@ -53,10 +53,7 @@ def download_media(url, directory='.'):
         return [download_one(ydl, item) if item else None for item in entries]
 
 
-def download_one(ydl, item):
-    # Each slide is independent. A broken CDN host must not discard its neighbours.
-    photo = item.get("format_id") == "photo"
-    remote = item.get("url", "")
+def download_file(ydl, item, photo):
     try:
         ydl.process_info(item)
         path = Path(ydl.prepare_filename(item))
@@ -70,10 +67,36 @@ def download_one(ydl, item):
             return str(path)
     except (yt_dlp.utils.DownloadError, OSError, Image.DecompressionBombError):
         pass
-    # Telegram can fetch a public Instagram image directly from its own network.
-    link = urlsplit(remote)
-    if (photo and link.scheme == "https" and link.hostname
-            and link.hostname.endswith((".fbcdn.net", ".cdninstagram.com"))
-            and link.username is None and link.password is None):
-        return remote
     return None
+
+
+def cdn_host(url):
+    try:
+        link = urlsplit(url)
+        if (link.scheme == "https" and link.hostname
+                and link.hostname.endswith((".fbcdn.net", ".cdninstagram.com"))
+                and link.username is None and link.password is None and link.port in (None, 443)):
+            return link.hostname
+    except ValueError:
+        pass
+    return None
+
+
+def download_one(ydl, item):
+    # Instagram may provide several sizes on the same unreachable host.
+    # Only try a different host if Instagram supplied its exact signed URL.
+    photo = item.get("format_id") == "photo"
+    remote = item.get("url", "")
+    primary = cdn_host(remote)
+    path = download_file(ydl, item, photo)
+    if path or not photo:
+        return path
+    for candidate in item.get("thumbnails") or []:
+        alt = candidate.get("url") or ""
+        host = cdn_host(alt)
+        if host and host != primary:
+            # Avoid resuming a partial file at a different resolution.
+            other = dict(item, id=f"{item['id']}_alt", url=alt)
+            path = download_file(ydl, other, True)
+            break
+    return path or (remote if primary else None)

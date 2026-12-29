@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#153342"/><path fill="#70ecc7" d="M12 13h40v38H12z"/><path d="M10 23H54M21 12L16 23M33 12L28 23M45 12L40 23" stroke="#153342" stroke-width="3"/><path d="M27 29L41 37L27 45Z" fill="#153342"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 320 320">
+  <title>ExReelBot</title>
+  <rect width="320" height="320" fill="#181626"/>
+  <g transform="rotate(-8 160 160)">
+    <path fill="#ff5638" d="M143 73H167Q175 73 182 79L274 148Q289 160 274 172L182 241Q175 247 167 247H112L124 212L215 160L137 107Z"/>
+    <path fill="#fff4d9" d="M84 73H165L193 94L166 115H76ZM72 139H142L134 181H64ZM60 205H148L173 225L146 247H52Z"/>
+    <path fill="#181626" d="M150 115L223 160L131 205H148L207 160Z"/>
+    <path fill="#fff4d9" d="M161 134L199 160L151 186Z"/>
+  </g>
+</svg>

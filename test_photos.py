@@ -7,7 +7,7 @@ from unittest.mock import patch
 from io import BytesIO
 from PIL import Image
 
-from bot.downloader import InstagramPostIE, download_media
+from bot.downloader import InstagramPostIE, download_media, download_one
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -27,6 +27,15 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class Photos(unittest.TestCase):
+    @patch("bot.downloader.download_file", side_effect=[None, "alt.jpg"])
+    def test_distinct_cdn_only(self, fetch):
+        item = {"id":"4", "format_id":"photo", "url":"https://one.fbcdn.net/large.jpg",
+                "thumbnails":[{"url":"https://one.fbcdn.net/small.jpg"},
+                              {"url":"https://two.fbcdn.net.bad.org/x"},
+                              {"url":"https://two.cdninstagram.com/alt.jpg"}]}
+        self.assertEqual(download_one(None, item), "alt.jpg")
+        self.assertEqual(fetch.call_args.args[1]["url"], "https://two.cdninstagram.com/alt.jpg")
+
     def test_photos_and_video_order(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
         Thread(target=server.serve_forever, daemon=True).start()
