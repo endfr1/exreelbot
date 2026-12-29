@@ -12,6 +12,7 @@ from bot.downloader import download_media
 from bot.keyboards import after_download, main_menu
 
 router = Router()
+slots = asyncio.Semaphore(2)
 
 INTRO = (
     "<b>Сохрани ролик из Instagram</b>\n\n"
@@ -98,7 +99,8 @@ async def handle(message: Message):
     sent = 0
     with TemporaryDirectory(prefix="exreel-") as directory:
         try:
-            files = await asyncio.to_thread(download_media, url, directory)
+            async with slots:
+                files = await asyncio.to_thread(download_media, url, directory)
         except Exception:
             # Extractors raise different exceptions. Do not expose raw URLs or traces.
             files = []

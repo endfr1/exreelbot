@@ -8,6 +8,11 @@ def download_media(url, directory='.'):
         'format': 'best[ext=mp4]/best',
         'outtmpl': str(Path(directory) / 'video_%(id)s.%(ext)s'),
         'quiet': True,
+        'socket_timeout': 20,
+        'retries': 2,
+        'playlistend': 20,
+        'max_filesize': 49_000_000,
+        'restrictfilenames': True,
         'noplaylist': False,
         'merge_output_format': 'mp4',
         'http_headers': {
@@ -27,12 +32,18 @@ def download_media(url, directory='.'):
                     for e in info['entries']:
                         if e:
                             files.append(ydl.prepare_filename(e))
-                    return files
+                    return existing(files)
                 else:
-                    return [ydl.prepare_filename(info)]
+                    return existing([ydl.prepare_filename(info)])
 
         except Exception as e:
             last_error = e
             time.sleep(2)
 
     raise last_error
+
+def existing(files):
+    ready = [f for f in files if Path(f).is_file() and 0 < Path(f).stat().st_size <= 49_000_000]
+    if not ready or len(ready) != len(files):
+        raise ValueError("Some media could not be downloaded within the size limit")
+    return ready
